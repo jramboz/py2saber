@@ -77,15 +77,9 @@ install -m 0644 \
     "${DOC_DIR}/README.md"
 
 # Install copyright and license information.
-{
-    printf '%s\n\n' \
-        "py2saber" \
-        "Source: https://github.com/jramboz/py2saber" \
-        "Copyright (C) 2023-2024 Jason Ramboz" \
-        "Licensed under GPL-3.0-or-later."
-
-    cat "${PROJECT_ROOT}/COPYING"
-} > "${DOC_DIR}/copyright"
+install -m 0644 \
+    "${PROJECT_ROOT}/packaging/linux/copyright" \
+    "${DOC_DIR}/copyright"
 
 # Install manual page.
 gzip -9n -c \
@@ -104,6 +98,11 @@ py2saber (${PACKAGE_VERSION}) unstable; urgency=medium
 EOF
 
 gzip -9n "${DOC_DIR}/changelog.Debian"
+
+# Install Lintian overrides.
+install -Dm 0644 \
+    "${PROJECT_ROOT}/packaging/linux/lintian-overrides" \
+    "${PACKAGE_ROOT}/usr/share/lintian/overrides/py2saber"
 
 # Calculate installed package size.
 INSTALLED_SIZE="$(du -sk "${PACKAGE_ROOT}/usr" | cut -f1)"
