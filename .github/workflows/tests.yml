@@ -181,31 +181,50 @@ jobs:
       - name: Check embedded OEM resources
         shell: pwsh
         run: |
-          $archive = pyi-archive_viewer -l dist/py2saber.exe
+          @'
+          from pathlib import Path
+          from PyInstaller.archive.readers import CArchiveReader
+
+          archive = CArchiveReader("dist/py2saber.exe")
+
+          source = Path("py2saber/OpenCore_OEM")
+
+          expected = {
+              f.name: f.read_bytes()
+              for f in source.glob("*.RAW")
+          }
+
+          embedded = {}
+
+          for name in archive.toc:
+              normalized = name.replace("\\", "/")
+
+              if (
+                  normalized.startswith("OpenCore_OEM/")
+                  and normalized.endswith(".RAW")
+              ):
+                  filename = normalized.split("/")[-1]
+                  embedded[filename] = archive.extract(name)
+
+          assert expected, "No OEM resources found in repository"
+
+          assert expected.keys() == embedded.keys(), (
+              f"Missing: {expected.keys() - embedded.keys()}, "
+              f"Unexpected: {embedded.keys() - expected.keys()}"
+          )
+
+          for filename in sorted(expected):
+              assert expected[filename] == embedded[filename], (
+                  f"Resource content mismatch: {filename}"
+              )
+              print(f"OK: {filename} ({len(embedded[filename])} bytes)")
+
+          print(f"All {len(expected)} embedded OEM resources verified.")
+          '@ | python -
 
           if ($LASTEXITCODE -ne 0) {
-              throw "Could not inspect PyInstaller archive"
+              throw "Embedded OEM resource validation failed"
           }
-
-          $contents = ($archive -join "`n").Replace('\', '/')
-
-          $resources = Get-ChildItem py2saber/OpenCore_OEM/*.RAW
-
-          if ($resources.Count -eq 0) {
-              throw "No OEM resources found in repository"
-          }
-
-          foreach ($resource in $resources) {
-              $path = "OpenCore_OEM/$($resource.Name)"
-
-              if (-not $contents.Contains($path)) {
-                  throw "Missing embedded resource: $path"
-              }
-
-              Write-Host "OK: $path"
-          }
-
-          Write-Host "All $($resources.Count) OEM resources found."
 
       - name: Upload Windows executable
         uses: actions/upload-artifact@v6
