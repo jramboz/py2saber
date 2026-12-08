@@ -82,6 +82,18 @@ jobs:
           name: py2saber-macos-universal2
           path: artifacts/macos
 
+      - name: Download Linux AMD64 package
+        uses: actions/download-artifact@v8
+        with:
+          name: py2saber-linux-amd64
+          path: artifacts/linux-amd64
+
+      - name: Download Linux ARM64 package
+        uses: actions/download-artifact@v8
+        with:
+          name: py2saber-linux-arm64
+          path: artifacts/linux-arm64
+
       - name: Collect release assets
         run: |
           mkdir -p release-assets
@@ -92,6 +104,9 @@ jobs:
           cp artifacts/macos/py2saber-macos-universal2.zip \
             release-assets/
 
+          cp artifacts/linux-amd64/*.deb release-assets/
+          cp artifacts/linux-arm64/*.deb release-assets/
+
           ls -lh release-assets/
 
       - name: Generate SHA-256 checksums
@@ -100,6 +115,7 @@ jobs:
           sha256sum \
             *.whl \
             *.tar.gz \
+            *.deb \
             py2saber.exe \
             py2saber-macos-universal2.zip \
             > SHA256SUMS
