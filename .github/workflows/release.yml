@@ -131,20 +131,62 @@ jobs:
           path: release-assets/
           if-no-files-found: error
 
-  publish:
-    name: Publish GitHub release
+  publish_pypi:
+    name: Publish Python distributions to PyPI
     needs: prepare
 
     if: >-
+      github.repository == 'jramboz/py2saber' &&
       github.event_name == 'push' &&
-      github.ref_type == 'tag' &&
-      (
-        github.repository == 'jramboz/py2saber' ||
-        (
-          github.repository == 'davidmunoznovoa/py2saber' &&
-          github.ref_name == 'v0.19.999'
-        )
-      )
+      github.ref_type == 'tag'
+
+    runs-on: ubuntu-22.04
+    timeout-minutes: 10
+
+    environment:
+      name: pypi
+      url: https://pypi.org/project/py2saber/
+
+    permissions:
+      contents: read
+      id-token: write
+
+    steps:
+      - name: Download release assets
+        uses: actions/download-artifact@v8
+        with:
+          name: release-assets
+          path: release-assets
+
+      - name: Verify release assets
+        working-directory: release-assets
+        run: sha256sum -c SHA256SUMS
+
+      - name: Collect Python distributions
+        run: |
+          mkdir -p dist
+
+          cp release-assets/*.whl dist/
+          cp release-assets/*.tar.gz dist/
+
+          ls -lh dist/
+
+      - name: Publish Python distributions
+        uses: pypa/gh-action-pypi-publish@release/v1
+        with:
+          packages-dir: dist/
+
+  publish:
+    name: Publish GitHub release
+
+    needs:
+      - prepare
+      - publish_pypi
+
+    if: >-
+      github.repository == 'jramboz/py2saber' &&
+      github.event_name == 'push' &&
+      github.ref_type == 'tag'
 
     runs-on: ubuntu-22.04
     timeout-minutes: 10
@@ -167,20 +209,9 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          if [[ "$GITHUB_REPOSITORY" == "davidmunoznovoa/py2saber" ]]; then
-            gh release create "$GITHUB_REF_NAME" \
-              release-assets/* \
-              --repo "$GITHUB_REPOSITORY" \
-              --verify-tag \
-              --title "CI/CD TEST - $GITHUB_REF_NAME" \
-              --notes "Temporary release for CI/CD pipeline validation. Not an official py2saber release." \
-              --prerelease \
-              --latest=false
-          else
-            gh release create "$GITHUB_REF_NAME" \
-              release-assets/* \
-              --repo "$GITHUB_REPOSITORY" \
-              --verify-tag \
-              --title "$GITHUB_REF_NAME" \
-              --generate-notes
-          fi
+          gh release create "$GITHUB_REF_NAME" \
+            release-assets/* \
+            --repo "$GITHUB_REPOSITORY" \
+            --verify-tag \
+            --title "$GITHUB_REF_NAME" \
+            --generate-notes
