@@ -56,23 +56,48 @@ jobs:
         working-directory: ${{ runner.temp }}
         run: |
           python - <<'PY'
+          import os
+          from pathlib import Path
           from importlib.metadata import version
           from importlib.resources import files
           import py2saber
 
           assert py2saber.__version__ == version("py2saber")
 
+          source = (
+              Path(os.environ["GITHUB_WORKSPACE"])
+              / "py2saber"
+              / "OpenCore_OEM"
+          )
+
           resources = files("py2saber").joinpath("OpenCore_OEM")
 
-          for filename in (
-              "BEEP.RAW",
-              "HUM_0.RAW",
-              "POWERON_0.RAW",
-              "POWEROFF_0.RAW",
-          ):
-              assert resources.joinpath(filename).is_file(), filename
+          expected = {
+              f.name: f.read_bytes()
+              for f in source.glob("*.RAW")
+          }
 
-          print("Package version and OEM resources verified.")
+          installed = {
+              f.name: f.read_bytes()
+              for f in resources.iterdir()
+              if f.name.endswith(".RAW") and f.is_file()
+          }
+
+          assert expected, "No OEM resources found in repository"
+
+          assert expected.keys() == installed.keys(), (
+              f"Missing: {expected.keys() - installed.keys()}, "
+              f"Unexpected: {installed.keys() - expected.keys()}"
+          )
+
+          for filename in expected:
+              assert expected[filename] == installed[filename], (
+                  f"Resource content mismatch: {filename}"
+              )
+              print(f"OK: {filename}")
+
+          print(f"Package version verified: {py2saber.__version__}")
+          print(f"All {len(expected)} OEM resources verified.")
           PY
 
       - name: Upload Python distributions
