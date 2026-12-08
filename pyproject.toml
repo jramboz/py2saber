@@ -28,3 +28,10 @@ Homepage = "https://github.com/jramboz/py2saber"
 
 [project.scripts]
 py2saber = "py2saber.py2saber:main"
+
+[tool.setuptools.packages.find]
+include = ["py2saber", "py2saber.*"]
+namespaces = false
+
+[tool.setuptools.package-data]
+py2saber = ["OpenCore_OEM/*.RAW"]
