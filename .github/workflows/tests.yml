@@ -232,3 +232,149 @@ jobs:
           name: py2saber-windows-amd64
           path: dist/py2saber.exe
           if-no-files-found: error
+
+
+  macos:
+    name: Build macOS Universal2 standalone executable
+    runs-on: macos-15-intel
+    timeout-minutes: 20
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v6
+
+      - name: Set up Python
+        uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+
+      - name: Show build environment
+        run: |
+          sw_vers
+          uname -m
+          python --version
+
+          PYTHON_EXECUTABLE="$(python -c 'import sys; print(sys.executable)')"
+
+          file "$PYTHON_EXECUTABLE"
+          lipo -archs "$PYTHON_EXECUTABLE"
+
+      - name: Install build dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r build-requirements.txt
+          python -m pip check
+
+      - name: Build macOS executable
+        run: |
+          python -m PyInstaller --clean --noconfirm py2saber-mac.spec
+
+      - name: Verify Universal2 architectures
+        run: |
+          file dist/py2saber
+          lipo -archs dist/py2saber
+          lipo -verify_arch x86_64 arm64 dist/py2saber
+
+      - name: Verify ad-hoc signature
+        run: |
+          codesign --verify --strict --verbose=2 dist/py2saber
+
+      - name: Test standalone executable
+        working-directory: ${{ runner.temp }}
+        run: |
+          python - <<'PY'
+          import os
+          import re
+          import subprocess
+          import tomllib
+          from pathlib import Path
+
+          root = Path(os.environ["GITHUB_WORKSPACE"])
+          executable = root / "dist" / "py2saber"
+
+          subprocess.run(
+              [str(executable), "--help"],
+              check=True,
+          )
+
+          output = subprocess.check_output(
+              [str(executable), "--version"],
+              text=True,
+          )
+
+          print(output)
+
+          expected = tomllib.loads(
+              (root / "pyproject.toml").read_text(
+                  encoding="utf-8"
+              )
+          )["project"]["version"]
+
+          match = re.search(r"py2saber\s+v(\S+)", output)
+
+          assert match, "Could not extract executable version"
+
+          actual = match.group(1)
+
+          assert actual == expected, (
+              f"Expected {expected}, got {actual}"
+          )
+
+          print(f"Executable version verified: {actual}")
+          PY
+
+      - name: Check embedded OEM resources
+        run: |
+          python - <<'PY'
+          from pathlib import Path
+          from PyInstaller.archive.readers import CArchiveReader
+
+          archive = CArchiveReader("dist/py2saber")
+
+          source = Path("py2saber/OpenCore_OEM")
+
+          expected = {
+              f.name: f.read_bytes()
+              for f in source.glob("*.RAW")
+          }
+
+          embedded = {}
+
+          for name in archive.toc:
+              normalized = name.replace("\\", "/")
+
+              if (
+                  normalized.startswith("OpenCore_OEM/")
+                  and normalized.endswith(".RAW")
+              ):
+                  filename = normalized.split("/")[-1]
+                  embedded[filename] = archive.extract(name)
+
+          assert expected, "No OEM resources found in repository"
+
+          assert expected.keys() == embedded.keys(), (
+              f"Missing: {expected.keys() - embedded.keys()}, "
+              f"Unexpected: {embedded.keys() - expected.keys()}"
+          )
+
+          for filename in sorted(expected):
+              assert expected[filename] == embedded[filename], (
+                  f"Resource content mismatch: {filename}"
+              )
+              print(f"OK: {filename} ({len(embedded[filename])} bytes)")
+
+          print(f"All {len(expected)} embedded OEM resources verified.")
+          PY
+
+      - name: Create macOS archive
+        run: |
+          ditto -c -k --keepParent \
+            dist/py2saber \
+            dist/py2saber-macos-universal2.zip
+
+      - name: Upload macOS executable
+        uses: actions/upload-artifact@v6
+        with:
+          name: py2saber-macos-universal2
+          path: dist/py2saber-macos-universal2.zip
+          if-no-files-found: error
