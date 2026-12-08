@@ -1,0 +1,62 @@
+.TH PY2SABER 1
+.SH NAME
+py2saber \- command-line utility for OpenCore-based lightsabers
+.SH SYNOPSIS
+.B py2saber
+.RI [ options ]
+.RI [ files ...]
+.SH DESCRIPTION
+.B py2saber
+is a utility for communicating with compatible OpenCore-based
+lightsabers, including the Anima EVO and Anima NXT.
+.PP
+It allows users to retrieve device information, read configuration
+settings, list stored files and upload custom sound files.
+.SH OPTIONS
+.TP
+.BR \-h ", " \-\-help
+Display all available command-line options.
+.TP
+.BR \-v ", " \-\-version
+Display version and author information.
+.TP
+.BR \-i ", " \-\-info
+Display lightsaber firmware version and serial number.
+.TP
+.BR \-l ", " \-\-list
+List files stored on the lightsaber.
+.TP
+.B \-\-config
+Display the lightsaber configuration.
+.TP
+.BR \-D ", " \-\-debug
+Enable debugging output.
+.SH EXAMPLES
+Display lightsaber information:
+.PP
+.nf
+py2saber --info
+.fi
+.PP
+List stored files:
+.PP
+.nf
+py2saber --list
+.fi
+.PP
+Read the lightsaber configuration:
+.PP
+.nf
+py2saber --config
+.fi
+.SH USB PERMISSIONS
+On Debian and Ubuntu, users may need to belong to the dialout
+group to access USB serial devices.
+.SH AUTHOR
+Jason Ramboz.
+.SH BUGS
+Report bugs at:
+.UR https://github.com/jramboz/py2saber/issues
+.UE
+.SH LICENSE
+GNU General Public License, version 3 or later.

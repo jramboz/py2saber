@@ -1,0 +1,309 @@
+
+name: CI
+
+on:
+  push:
+    branches:
+      - '**'
+  pull_request:
+    branches:
+      - main
+  workflow_dispatch:
+  workflow_call:
+
+permissions:
+  contents: read
+
+jobs:
+  package:
+    name: Build and validate Python package
+    runs-on: ubuntu-22.04
+    timeout-minutes: 10
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v6
+
+      - name: Set up Python
+        uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+
+      - name: Install build dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install build twine
+
+      - name: Build Python package
+        run: python -m build
+
+      - name: Validate distributions
+        run: python -m twine check --strict dist/*
+
+      - name: Install generated wheel
+        run: python -m pip install dist/*.whl
+
+      - name: Check installed dependencies
+        run: python -m pip check
+
+      - name: Test command-line interface
+        working-directory: ${{ runner.temp }}
+        run: |
+          py2saber --version
+          py2saber --help
+          python -m py2saber --version
+
+      - name: Check package resources
+        working-directory: ${{ runner.temp }}
+        run: |
+          python - <<'PY'
+          import os
+          from pathlib import Path
+          from importlib.metadata import version
+          from importlib.resources import files
+          import py2saber
+
+          assert py2saber.__version__ == version("py2saber")
+
+          source = (
+              Path(os.environ["GITHUB_WORKSPACE"])
+              / "py2saber"
+              / "OpenCore_OEM"
+          )
+
+          resources = files("py2saber").joinpath("OpenCore_OEM")
+
+          expected = {
+              f.name: f.read_bytes()
+              for f in source.glob("*.RAW")
+          }
+
+          installed = {
+              f.name: f.read_bytes()
+              for f in resources.iterdir()
+              if f.name.endswith(".RAW") and f.is_file()
+          }
+
+          assert expected, "No OEM resources found in repository"
+
+          assert expected.keys() == installed.keys(), (
+              f"Missing: {expected.keys() - installed.keys()}, "
+              f"Unexpected: {installed.keys() - expected.keys()}"
+          )
+
+          for filename in expected:
+              assert expected[filename] == installed[filename], (
+                  f"Resource content mismatch: {filename}"
+              )
+              print(f"OK: {filename}")
+
+          print(f"Package version verified: {py2saber.__version__}")
+          print(f"All {len(expected)} OEM resources verified.")
+          PY
+
+      - name: Upload Python distributions
+        uses: actions/upload-artifact@v6
+        with:
+          name: python-distributions
+          path: dist/
+          if-no-files-found: error
+
+  windows:
+    name: Build Windows standalone executable
+    runs-on: windows-latest
+    timeout-minutes: 15
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v6
+
+      - name: Set up Python
+        uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+          architecture: x64
+
+      - name: Install build dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r build-requirements.txt
+
+      - name: Build Windows executable
+        run: |
+          python -m PyInstaller --clean --noconfirm py2saber-win.spec
+
+      - name: Verify standalone executable
+        run: |
+          python scripts/verify-standalone.py dist/py2saber.exe
+
+      - name: Upload Windows executable
+        uses: actions/upload-artifact@v6
+        with:
+          name: py2saber-windows-amd64
+          path: dist/py2saber.exe
+          if-no-files-found: error
+
+
+  macos:
+    name: Build macOS Universal2 standalone executable
+    runs-on: macos-15-intel
+    timeout-minutes: 20
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v6
+
+      - name: Set up Python
+        uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+
+      - name: Show build environment
+        run: |
+          sw_vers
+          uname -m
+          python --version
+
+          PYTHON_EXECUTABLE="$(python -c 'import sys; print(sys.executable)')"
+
+          file "$PYTHON_EXECUTABLE"
+          lipo -archs "$PYTHON_EXECUTABLE"
+
+      - name: Install build dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r build-requirements.txt
+          python -m pip check
+
+      - name: Build macOS executable
+        run: |
+          python -m PyInstaller --clean --noconfirm py2saber-mac.spec
+
+      - name: Verify Universal2 architectures
+        run: |
+          file dist/py2saber
+          lipo -archs dist/py2saber
+          lipo dist/py2saber -verify_arch x86_64 arm64
+          echo "Universal2 architectures verified."
+
+      - name: Verify ad-hoc signature
+        run: |
+          codesign --verify --strict --verbose=2 dist/py2saber
+      
+      - name: Verify standalone executable
+        run: |
+          python scripts/verify-standalone.py dist/py2saber
+
+      - name: Create macOS archive
+        run: |
+          ditto -c -k --keepParent \
+            dist/py2saber \
+            dist/py2saber-macos-universal2.zip
+
+      - name: Upload macOS executable
+        uses: actions/upload-artifact@v6
+        with:
+          name: py2saber-macos-universal2
+          path: dist/py2saber-macos-universal2.zip
+          if-no-files-found: error
+
+  linux:
+    name: Build Linux Debian package (${{ matrix.arch }})
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 20
+
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: amd64
+            runner: ubuntu-22.04
+
+          - arch: arm64
+            runner: ubuntu-24.04-arm
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v6
+
+      - name: Set up Python
+        uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+
+      - name: Show build environment
+        run: |
+          uname -m
+          dpkg --print-architecture
+          getconf GNU_LIBC_VERSION
+          python --version
+
+          test "$(dpkg --print-architecture)" = "${{ matrix.arch }}"
+
+      - name: Install build dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r build-requirements.txt
+          python -m pip check
+
+      - name: Build Linux executable
+        run: |
+          python -m PyInstaller \
+            --clean \
+            --noconfirm \
+            py2saber-linux.spec
+
+      - name: Inspect executable
+        run: |
+          file dist/py2saber
+          ldd dist/py2saber
+
+      - name: Verify standalone executable
+        run: |
+          python scripts/verify-standalone.py dist/py2saber
+
+      - name: Build Debian package
+        run: |
+          bash packaging/linux/build-deb.sh
+
+      - name: Verify Debian package
+        run: |
+          deb="$(find dist-packages -name '*.deb' -type f)"
+
+          test -f "$deb"
+
+          dpkg-deb --info "$deb"
+          dpkg-deb --contents "$deb"
+
+          test "$(dpkg-deb -f "$deb" Architecture)" = "${{ matrix.arch }}"
+
+          expected="$(python -c 'import tomllib; print(tomllib.load(open("pyproject.toml", "rb"))["project"]["version"])')"
+
+          test "$(dpkg-deb -f "$deb" Version)" = "${expected}-1"
+
+      - name: Install Debian package
+        run: |
+          sudo apt-get install -y "$PWD"/dist-packages/*.deb
+
+      - name: Verify installed executable
+        run: |
+          dpkg -s py2saber
+
+          cmp dist/py2saber /usr/bin/py2saber
+
+          python scripts/verify-standalone.py /usr/bin/py2saber
+
+          test -f /usr/share/man/man1/py2saber.1.gz
+          test -f /usr/share/doc/py2saber/copyright
+
+      - name: Test package removal
+        run: |
+          sudo apt-get remove -y py2saber
+          test ! -e /usr/bin/py2saber
+
+      - name: Upload Debian package
+        uses: actions/upload-artifact@v6
+        with:
+          name: py2saber-linux-${{ matrix.arch }}
+          path: dist-packages/*.deb
+          if-no-files-found: error
