@@ -147,15 +147,36 @@ jobs:
               throw "Executable version check failed"
           }
 
-          Write-Host $output
+          $versionText = ($output -join "`n").Trim()
+          Write-Host $versionText
 
           $expected = python -c "import tomllib; import os; from pathlib import Path; print(tomllib.loads((Path(os.environ['GITHUB_WORKSPACE']) / 'pyproject.toml').read_text(encoding='utf-8'))['project']['version'])"
 
-          if ($output -notlike "py2saber v$expected - *") {
+          if ($LASTEXITCODE -ne 0) {
+              throw "Could not read package version"
+          }
+
+          $expected = ($expected -join "").Trim()
+
+          $match = [regex]::Match(
+              $versionText,
+              'py2saber\s+v(?<version>\S+)'
+          )
+
+          if (-not $match.Success) {
+              throw "Could not extract executable version"
+          }
+
+          $actual = $match.Groups['version'].Value
+
+          Write-Host "Expected version: $expected"
+          Write-Host "Executable version: $actual"
+
+          if ($actual -ne $expected) {
               throw "Executable version mismatch"
           }
 
-          Write-Host "Executable version verified: $expected"
+          Write-Host "Executable version verified: $actual"
 
       - name: Check embedded OEM resources
         shell: pwsh
