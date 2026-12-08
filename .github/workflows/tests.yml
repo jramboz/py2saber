@@ -273,7 +273,8 @@ jobs:
         run: |
           file dist/py2saber
           lipo -archs dist/py2saber
-          lipo -verify_arch x86_64 arm64 dist/py2saber
+          lipo dist/py2saber -verify_arch x86_64 arm64
+          echo "Universal2 architectures verified."
 
       - name: Verify ad-hoc signature
         run: |
