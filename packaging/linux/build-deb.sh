@@ -23,7 +23,7 @@ MAINTAINER="$(python -c '
 import tomllib
 with open("pyproject.toml", "rb") as f:
     author = tomllib.load(f)["project"]["authors"][0]
-    print(f"{author[\"name\"]} <{author[\"email\"]}>")
+    print("{} <{}>".format(author["name"], author["email"]))
 ')"
 
 OUTPUT_DIR="${PROJECT_ROOT}/dist-packages"
