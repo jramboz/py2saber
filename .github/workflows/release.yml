@@ -4,8 +4,6 @@ on:
   push:
     tags:
       - 'v*'
-    branches:
-      - feature/automated-ci-cd
   workflow_dispatch:
 
 permissions:
@@ -138,9 +136,15 @@ jobs:
     needs: prepare
 
     if: >-
-      github.repository == 'jramboz/py2saber' &&
       github.event_name == 'push' &&
-      github.ref_type == 'tag'
+      github.ref_type == 'tag' &&
+      (
+        github.repository == 'jramboz/py2saber' ||
+        (
+          github.repository == 'davidmunoznovoa/py2saber' &&
+          github.ref_name == 'v0.19.999'
+        )
+      )
 
     runs-on: ubuntu-22.04
     timeout-minutes: 10
@@ -163,9 +167,20 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create "$GITHUB_REF_NAME" \
-            release-assets/* \
-            --repo "$GITHUB_REPOSITORY" \
-            --verify-tag \
-            --title "$GITHUB_REF_NAME" \
-            --generate-notes
+          if [[ "$GITHUB_REPOSITORY" == "davidmunoznovoa/py2saber" ]]; then
+            gh release create "$GITHUB_REF_NAME" \
+              release-assets/* \
+              --repo "$GITHUB_REPOSITORY" \
+              --verify-tag \
+              --title "CI/CD TEST - $GITHUB_REF_NAME" \
+              --notes "Temporary release for CI/CD pipeline validation. Not an official py2saber release." \
+              --prerelease \
+              --latest=false
+          else
+            gh release create "$GITHUB_REF_NAME" \
+              release-assets/* \
+              --repo "$GITHUB_REPOSITORY" \
+              --verify-tag \
+              --title "$GITHUB_REF_NAME" \
+              --generate-notes
+          fi
